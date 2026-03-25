@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>KQL Rule QA Checklist</title>
+
+  <!-- React + Babel via CDN (no build tools needed) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #f0f4f8;
+      min-height: 100vh;
+      padding: 32px 16px;
+      color: #1e293b;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const sections = [
+      {
+        id: "syntax", emoji: "🔤", title: "Syntax & Structure Validation",
+        items: [
+          "Query runs without parse errors in the target environment (Sentinel / ADX / Defender)",
+          "All operators are valid for the workspace KQL version",
+          "Parentheses, brackets, and pipe operators are balanced and correctly ordered",
+          "String literals use correct escaping (backslash, special chars)",
+          "All referenced table names exist and are spelled correctly",
+          "Field/column names match the actual schema (case-sensitive where applicable)",
+          "Time literals use correct format (e.g., 1h, 7d, datetime())",
+        ],
+      },
+      {
+        id: "logic", emoji: "🧠", title: "Detection Logic Accuracy",
+        items: [
+          "Rule logic matches the written detection hypothesis / use-case description",
+          "Boolean conditions (and / or / not) are grouped correctly with parentheses",
+          "Threshold values (counts, frequencies) are calibrated to realistic baselines",
+          "Comparison operators (==, !=, >, >=) are appropriate for the data type",
+          "Dynamic/array fields are handled with correct operators (has, in~, contains, mv-expand)",
+          "IP range checks use ipv4_is_in_range() or ipv6_is_in_range() — not string comparison",
+          "Case-insensitive matching applied where needed (=~, in~, has_cs awareness)",
+          "Negation logic (not in, !has) is tested for null/empty value side effects",
+        ],
+      },
+      {
+        id: "coverage", emoji: "🎯", title: "Detection Coverage & True Positive Rate",
+        items: [
+          "Rule fires on all known-good attack simulation samples (red team / benign test data)",
+          "Tested against MITRE ATT&CK technique mapped in the rule metadata",
+          "Covers all relevant data sources / connectors that feed the table",
+          "Edge cases tested: short hostnames, UPN variants, IPv6 addresses, encoded URLs",
+          "Time window is wide enough to capture slow/low attacks but not too noisy",
+          "Rule handles multi-stage events (join/union scenarios) without missing steps",
+        ],
+      },
+      {
+        id: "falsepositive", emoji: "🚫", title: "False Positive Control",
+        items: [
+          "Ran query over 30-day historical data — FP rate is documented and acceptable",
+          "Known benign processes, users, IPs, or domains are excluded with allowlists",
+          "Allowlist/exclusion logic is parameterized (watchlist or function) — not hardcoded",
+          "Rule does not trigger on scheduled tasks, known automation accounts, or service IPs",
+          "Aggregation (summarize / count) reduces per-event noise before alerting",
+          "Deduplication applied where repeated events are expected (e.g., antivirus scans)",
+          "Suppression window set appropriately to avoid alert storms",
+        ],
+      },
+      {
+        id: "performance", emoji: "⚡", title: "Performance & Efficiency",
+        items: [
+          "Query execution time is under acceptable SLA (typically <30s for scheduled rules)",
+          "Time range filter applied as early as possible (TimeGenerated first)",
+          "where clauses placed before joins, projections, and summarize",
+          "Large table joins use has/in for pre-filtering before join operator",
+          "No full-table scans without time-bounded filters",
+          "project used to limit columns early — avoiding wide row carriage through pipeline",
+          "No redundant let statements or repeated sub-queries — extracted to functions where possible",
+          "Tested at peak ingestion volume — no timeout errors",
+        ],
+      },
+      {
+        id: "schema", emoji: "🗂️", title: "Schema & Data Quality",
+        items: [
+          "Confirmed all required tables are actively ingesting data (no silent gaps)",
+          "Null/empty field handling in place (isnotempty(), isnotnull(), coalesce())",
+          "Data type casting is explicit where needed (tostring(), toint(), todatetime())",
+          "Schema version confirmed — rule accounts for any recent connector schema changes",
+          "Multi-workspace / cross-resource queries tested if using union workspace()",
+          "Ingestion lag accounted for in time window (add buffer for high-latency sources)",
+        ],
+      },
+      {
+        id: "alert", emoji: "🔔", title: "Alert Enrichment & Metadata",
+        items: [
+          "Alert title is clear, actionable, and follows naming convention",
+          "Severity is correctly set (Informational / Low / Medium / High / Critical)",
+          "MITRE ATT&CK Tactic and Technique IDs are mapped and accurate",
+          "Alert description explains what was detected and why it is suspicious",
+          "extend adds human-readable context fields (account, hostname, process, IP)",
+          "Entity mappings are configured (Account, Host, IP, URL, Process, etc.)",
+          "Alert includes investigation steps or links to runbook / playbook",
+          "Custom alert details populated for SOC analyst triage",
+        ],
+      },
+      {
+        id: "scheduling", emoji: "🕐", title: "Scheduling & Run Configuration",
+        items: [
+          "Query frequency and lookback window are aligned (no data gaps or overlaps)",
+          "Lookback window does not exceed maximum allowed for rule type",
+          "Incident grouping rules defined (group by entity, alert, or time window)",
+          "Event grouping set correctly (single event vs grouped events per alert)",
+          "Auto-disable after X failed runs is configured intentionally",
+          "Rule is assigned to the correct analytics workspace / subscription scope",
+        ],
+      },
+      {
+        id: "security", emoji: "🔐", title: "Security & Compliance",
+        items: [
+          "Query does not expose PII/sensitive fields unnecessarily in alert output",
+          "Data accessed is within approved classification tier for the workspace",
+          "Rule owner and last-reviewed-by are documented",
+          "Change is tracked in version control / SIEM rule management system",
+          "Rule reviewed by a second analyst or senior engineer (four-eyes principle)",
+          "Rollback plan documented if rule causes alert storm in production",
+        ],
+      },
+      {
+        id: "regression", emoji: "🔁", title: "Regression & Environment Testing",
+        items: [
+          "Rule tested in staging/dev workspace before production push",
+          "Compared output with previous version — no unintended behavioral changes",
+          "Existing incident/alert IDs not broken by rule modification",
+          "Dependent watchlists, functions, or saved queries confirmed deployed first",
+          "Tested with and without optional connector data (graceful degradation)",
+          "Post-deployment monitoring plan in place (watch for FP spike in first 48h)",
+        ],
+      },
+    ];
+
+    function App() {
+      const [checked, setChecked] = React.useState({});
+      const [collapsed, setCollapsed] = React.useState({});
+
+      const toggle = (sId, i) => {
+        const k = `${sId}-${i}`;
+        setChecked(p => ({ ...p, [k]: !p[k] }));
+      };
+      const toggleSection = (id) => setCollapsed(p => ({ ...p, [id]: !p[id] }));
+      const resetAll = () => setChecked({});
+
+      const totalItems = sections.reduce((a, s) => a + s.items.length, 0);
+      const checkedCount = Object.values(checked).filter(Boolean).length;
+      const pct = Math.round((checkedCount / totalItems) * 100);
+      const barColor = pct < 40 ? "#ef4444" : pct < 70 ? "#f59e0b" : pct < 90 ? "#3b82f6" : "#22c55e";
+      const statusEmoji = pct === 100 ? "✅" : pct >= 90 ? "🟢" : pct >= 70 ? "🔵" : pct >= 40 ? "🟡" : "🔴";
+
+      const sProgress = (s) => ({
+        done: s.items.filter((_, i) => checked[`${s.id}-${i}`]).length,
+        total: s.items.length,
+      });
+
+      return (
+        <div style={{ maxWidth: 820, margin: "0 auto" }}>
+          {/* Header */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.3px" }}>KQL Analytics Rule — QA Checklist</h1>
+              <p style={{ marginTop: 4, fontSize: 13, color: "#64748b" }}>
+                Production Deployment Gate · {totalItems} checks across {sections.length} categories
+              </p>
+            </div>
+            <button onClick={resetAll} style={{ fontSize: 12, padding: "6px 14px", border: "1px solid #e2e8f0", borderRadius: 8, background: "#fff", cursor: "pointer", color: "#64748b", fontWeight: 600 }}>
+              Reset All
+            </button>
+          </div>
+
+          {/* Progress */}
+          <div style={{ background: "#fff", borderRadius: 12, padding: "16px 20px", marginBottom: 20, boxShadow: "0 1px 4px rgba(0,0,0,0.07)", display: "flex", alignItems: "center", gap: 20 }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: "#334155" }}>Overall Progress</span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: barColor }}>{checkedCount} / {totalItems} ({pct}%)</span>
+              </div>
+              <div style={{ height: 10, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
+                <div style={{ height: "100%", width: `${pct}%`, background: barColor, borderRadius: 999, transition: "width 0.3s ease" }} />
+              </div>
+            </div>
+            <div style={{ fontSize: 28 }}>{statusEmoji}</div>
+          </div>
+
+          {/* Sections */}
+          {sections.map(section => {
+            const { done, total } = sProgress(section);
+            const isCollapsed = collapsed[section.id];
+            const allDone = done === total;
+
+            return (
+              <div key={section.id} style={{ border: `1px solid ${allDone ? "#bbf7d0" : "#e2e8f0"}`, borderRadius: 10, marginBottom: 10, overflow: "hidden", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+                <button
+                  onClick={() => toggleSection(section.id)}
+                  style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", background: allDone ? "#f0fdf4" : "#f8fafc", border: "none", cursor: "pointer", textAlign: "left" }}
+                >
+                  <span style={{ fontSize: 18 }}>{section.emoji}</span>
+                  <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: "#1e293b" }}>{section.title}</span>
+                  <span style={{ fontSize: 12, color: allDone ? "#16a34a" : "#64748b", fontWeight: 600, background: allDone ? "#dcfce7" : "#e2e8f0", padding: "2px 8px", borderRadius: 999 }}>
+                    {done}/{total}
+                  </span>
+                  <span style={{ fontSize: 11, color: "#94a3b8", marginLeft: 4 }}>{isCollapsed ? "▶" : "▼"}</span>
+                </button>
+
+                {!isCollapsed && (
+                  <div style={{ padding: "4px 16px 12px" }}>
+                    {section.items.map((item, i) => {
+                      const k = `${section.id}-${i}`;
+                      const isChecked = !!checked[k];
+                      return (
+                        <label key={i} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "7px 4px", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggle(section.id, i)}
+                            style={{ marginTop: 2, accentColor: "#3b82f6", width: 15, height: 15, flexShrink: 0, cursor: "pointer" }}
+                          />
+                          <span style={{ fontSize: 13.5, lineHeight: 1.5, color: isChecked ? "#94a3b8" : "#334155", textDecoration: isChecked ? "line-through" : "none" }}>
+                            {item}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <div style={{ textAlign: "center", marginTop: 20, fontSize: 12, color: "#94a3b8" }}>
+            ✦ All {totalItems} checks must pass before promoting to production
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
